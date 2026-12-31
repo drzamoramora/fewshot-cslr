@@ -15,7 +15,7 @@ of each sign.
 The method:
 - runs on a laptop CPU (no GPU), about four times faster than real time;
 - has model files of 10 to 22 MB;
-- includes a live webcam demo in the browser.
+- includes a web demo that recognizes signs in videos.
 
 ## How it works
 
@@ -69,7 +69,7 @@ ones that did not work.
 | Path | What it holds |
 |---|---|
 | `lesco/system/` | The method: features, segmenter, verifiers, re-alignment, training, evaluation, model registry, live phrase detector |
-| `webapp/` | Browser demo: live webcam and video-file playback with the recognized signs |
+| `webapp/` | Browser demo: recognizes LESCO and GSL signs in video files |
 | `lesco/` | Research pipeline (`python -m lesco`), including the comparison with a video foundation model (V-JEPA 2.1) |
 | `experiments/` | Scripts behind each table of the paper: baselines, cross-validation, bootstrap confidence intervals, GSL runs, efficiency |
 | `scripts/paper/` | Shell scripts that chain the GSL experiments; called by `reproduce_paper.py` |
@@ -176,9 +176,21 @@ the others are cached in `artifacts/`.
 ```bash
 .venv/bin/python -m webapp                  # serves runs/best.json at http://127.0.0.1:8000
 .venv/bin/python -m webapp --run 2026120    # a specific run (id prefix)
+.venv/bin/python -m webapp --no-gsl         # LESCO only
 ```
 
-- **Live camera.** In *one sign* mode, raise your hands, sign, and lower them; the page
+A selector in the header switches between **LESCO** and **GSL** (`http://127.0.0.1:8000/?lang=gsl`
+opens GSL directly). GSL appears when its trained run (`artifacts/gsl/e28_k10_f1_r1`, made by
+`experiments/gsl_run.py`; another one with `--gsl-run <dir>`) and the GSL data in
+`external/GSL/` are present. For GSL:
+- the sample sentences come from a signer the model never saw in training (the
+  signer-independent development split). The test split is never shown;
+- the model uses the same frozen settings as the paper's GSL test, with 10 dictionary
+  examples per gloss;
+- the dictionary tab shows each gloss with an example cut from a training sentence at the
+  boundaries found by re-alignment.
+
+- **Live camera** (LESCO). In *one sign* mode, raise your hands, sign, and lower them; the page
   shows the 3 most similar dictionary signs. In *sentence* mode, sign a whole sentence and
   get its sequence of signs. Keep your hands below the dashed rest line between signs.
 - **Video file.** Upload a video or pick one of the LESCO sentences. The page plays it and

@@ -1,13 +1,24 @@
-// LESCO web demo: live camera (WebSocket) and video-file recognition.
+// Sign language web demo: video-file recognition for LESCO and, when the server has it,
+// GSL (selector in the header).
 "use strict";
 
 const $ = (s) => document.querySelector(s);
 const HAND_EDGES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
   [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
-const FPS = 15;
-const SEND_WIDTH = 640;
 
 let INFO = null;
+let LANG = "lesco";
+const q = () => `?lang=${LANG}`;
+const LANGS = {
+  lesco: { title: "LESCO Sign Recognition",
+           sub: "Costa Rican Sign Language · MediaPipe landmarks · BiLSTM + temporal classifier + DTW",
+           note: "" },
+  gsl:   { title: "GSL Sign Recognition",
+           sub: "Greek Sign Language · same method and settings as LESCO",
+           note: "GSL samples are sentences of a signer the model never saw in training (signer-independent " +
+                 "development split). The dictionary has 10 examples per gloss, cut from training sentences " +
+                 "and re-aligned by the method. Labels are the Greek glosses of the dataset." },
+};
 
 // ------------------------------------------------------------------ utils
 function el(tag, attrs = {}, ...kids) {
@@ -110,14 +121,25 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 
 // ------------------------------------------------------------- model info
 async function loadInfo() {
-  INFO = await (await fetch("/api/info")).json();
+  const r = await fetch("/api/info" + q());
+  if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+  INFO = await r.json();
   const m = INFO.metrics || {};
   const f = (x) => (x == null ? "–" : x.toFixed(3));
-  $("#model").innerHTML = `model <b>${INFO.run}</b><br>${INFO.n_signs} signs · isolated top-1 <b>${f(m.isolated_top1)}</b>` +
-    ` · top-3 <b>${f(m.isolated_top3)}</b> · sentence SER <b>${f(m.sentence_ser)}</b>`;
+  $("#model").innerHTML = LANG === "gsl"
+    ? `model <b>${INFO.run}</b><br>${INFO.n_signs} glosses · ${INFO.n_examples} dictionary examples` +
+      (INFO.test_wer != null ? ` · test WER <b>${f(INFO.test_wer)}</b>` : "")
+    : `model <b>${INFO.run}</b><br>${INFO.n_signs} signs · isolated top-1 <b>${f(m.isolated_top1)}</b>` +
+      ` · top-3 <b>${f(m.isolated_top3)}</b> · sentence SER <b>${f(m.sentence_ser)}</b>`;
+  const L = LANGS[LANG];
+  $("#appTitle").textContent = L.title;
+  $("#appSub").textContent = L.sub;
+  $("#langNote").textContent = L.note;
+  $("#langNote").classList.toggle("hidden", !L.note);
   const grid = $("#dictGrid");
+  grid.replaceChildren();
   for (const s of INFO.signs) {
-    const v = exampleVideo(`/media/example/${s.examples[0]}`, false);
+    const v = exampleVideo(`/media/example/${s.examples[0]}${q()}`, false);
     const card = el("div", { class: "cand" }, v,
       el("div", { class: "body" }, el("div", { class: "label", text: s.label }),
         el("div", { class: "score", text: `${s.examples.length} examples` })));
@@ -125,178 +147,38 @@ async function loadInfo() {
     card.addEventListener("mouseleave", () => { v.pause(); v.currentTime = 0; });
     grid.append(card);
   }
-  const samples = await (await fetch("/api/samples")).json();
-  for (const s of samples) $("#sampleSel").append(el("option", { value: s.name, text: s.name.replace(/\.mp4$/i, "") }));
+  const samples = await (await fetch("/api/samples" + q())).json();
+  const sel = $("#sampleSel");
+  sel.replaceChildren(el("option", { value: "", text: LANG === "gsl" ? "GSL sentences (unseen signer)…" : "LESCO-Sentences…" }));
+  for (const s of samples) sel.append(el("option", { value: s.name, text: s.title }));
 }
 
-// =================================================================== LIVE
-const live = { ws: null, stream: null, inflight: false, last: 0, mode: "sign", history: [] };
-const cam = $("#cam"), camOverlay = $("#camOverlay");
-const grab = document.createElement("canvas");
-
-function setStatus(s) {
-  const p = $("#status");
-  p.textContent = s;
-  p.className = `pill ${s}`;
+async function setLang(lang) {
+  if (lang === LANG) return;
+  LANG = lang;
+  document.querySelectorAll("#langSel .seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.lang === lang));
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+  playerOverlay.getContext("2d").clearRect(0, 0, playerOverlay.width, playerOverlay.height);
+  $("#playerPlaceholder").classList.remove("hidden");
+  fileRes = null;
+  renderFileResult(null);
+  $("#segList").replaceChildren(el("li", { class: "muted", text: "Load a video to start." }));
+  $("#fileStatus").textContent = "";
+  $("#model").textContent = "loading model…";
+  try { await loadInfo(); } catch (e) { $("#model").textContent = "model not loaded: " + e.message; }
 }
 
-async function startCamera() {
-  try {
-    live.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
-  } catch (e) {
-    toast("Camera not available: " + e.message, 4000);
-    return;
-  }
-  cam.srcObject = live.stream;
-  await cam.play();
-  $("#stage").style.aspectRatio = `${cam.videoWidth} / ${cam.videoHeight}`;
-  $("#camPlaceholder").classList.add("hidden");
-  $("#camBtn").textContent = "Stop camera";
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  live.ws = new WebSocket(`${proto}://${location.host}/ws/live`);
-  live.ws.binaryType = "arraybuffer";
-  live.ws.onopen = sendConfig;
-  live.ws.onmessage = (ev) => onLiveMessage(JSON.parse(ev.data));
-  live.ws.onclose = () => { live.inflight = false; };
-  live.inflight = false;
-  requestAnimationFrame(pump);
+async function initLangs() {
+  let langs = ["lesco"];
+  try { langs = await (await fetch("/api/languages")).json(); } catch (e) { /* LESCO only */ }
+  document.querySelectorAll("#langSel .seg-btn").forEach((b) => {
+    b.classList.toggle("hidden", !langs.includes(b.dataset.lang));
+    b.addEventListener("click", () => setLang(b.dataset.lang));
+  });
+  $("#langSel").classList.toggle("hidden", langs.length < 2);
 }
-
-function stopCamera() {
-  if (live.ws) live.ws.close();
-  if (live.stream) live.stream.getTracks().forEach((t) => t.stop());
-  live.ws = live.stream = null;
-  cam.srcObject = null;
-  $("#camPlaceholder").classList.remove("hidden");
-  $("#camBtn").textContent = "Start camera";
-  camOverlay.getContext("2d").clearRect(0, 0, camOverlay.width, camOverlay.height);
-  setStatus("idle");
-}
-
-function sendConfig() {
-  if (live.ws && live.ws.readyState === 1)
-    live.ws.send(JSON.stringify({ type: "config", mode: live.mode, rest_k: parseFloat($("#restK").value) }));
-}
-
-function pump(now) {
-  if (!live.stream) return;
-  requestAnimationFrame(pump);
-  if (!live.ws || live.ws.readyState !== 1 || live.inflight || now - live.last < 1000 / FPS - 2) return;
-  if (!cam.videoWidth) return;
-  live.last = now;
-  live.inflight = true;
-  const w = SEND_WIDTH, h = Math.round(SEND_WIDTH * cam.videoHeight / cam.videoWidth);
-  grab.width = w; grab.height = h;
-  grab.getContext("2d").drawImage(cam, 0, 0, w, h);
-  const t = performance.now();
-  grab.toBlob(async (blob) => {
-    if (!blob || !live.ws || live.ws.readyState !== 1) { live.inflight = false; return; }
-    const jpg = new Uint8Array(await blob.arrayBuffer());
-    const buf = new Uint8Array(8 + jpg.length);
-    new DataView(buf.buffer).setFloat64(0, t, true);
-    buf.set(jpg, 8);
-    live.ws.send(buf);
-  }, "image/jpeg", 0.75);
-}
-
-function drawLive(msg) {
-  const w = cam.videoWidth, h = cam.videoHeight;
-  if (camOverlay.width !== w) { camOverlay.width = w; camOverlay.height = h; }
-  const ctx = camOverlay.getContext("2d");
-  ctx.clearRect(0, 0, w, h);
-  if (msg.rest_line != null && msg.rest_line < 1) {
-    ctx.setLineDash([14, 10]);
-    ctx.strokeStyle = "rgba(255,255,255,.7)";
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(0, msg.rest_line * h); ctx.lineTo(w, msg.rest_line * h); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  drawHands(ctx, msg.hands, w, h, msg.status === "signing" ? "#3cc58a" : "#5b8ff0");
-}
-
-function onLiveMessage(m) {
-  if (m.type === "frame") {
-    live.inflight = false;
-    drawLive(m);
-    if (!live.processing) setStatus(m.status);
-    $("#warn").classList.toggle("hidden", m.shoulders);
-    $("#warn").textContent = "Shoulders not visible: step back so the camera sees your upper body.";
-  } else if (m.type === "processing") {
-    live.processing = true;
-    setStatus("processing");
-  } else if (m.type === "ignored") {
-    live.processing = false;
-    toast("Hands did not move enough — ignored");
-  } else if (m.type === "sign") {
-    live.processing = false;
-    showSign(m);
-  } else if (m.type === "sentence") {
-    live.processing = false;
-    showSentence(m);
-  } else if (m.type === "error") {
-    live.processing = false;
-    toast("Error: " + m.message, 4000);
-  }
-}
-
-function showSign(m) {
-  const box = $("#liveResult");
-  box.className = "result";
-  box.replaceChildren();
-  $("#resultMeta").textContent = `${m.duration.toFixed(1)} s`;
-  if (m.rejected) {
-    box.append(el("div", { class: "none" }, el("strong", { text: "No clear match" }),
-      document.createTextNode("The sign was not similar enough to any dictionary sign. Try again.")));
-    if ($("#showLow").checked) {
-      const c = candidateCards(m.candidates);
-      c.classList.add("low");
-      box.append(el("p", { class: "muted", text: `Possible signs (below the ${pct(m.threshold)} threshold):` }), c);
-    }
-    return;
-  }
-  box.append(candidateCards(m.candidates));
-  addHistory([{ label: m.candidates[0].label, status: "confirmed" }]);
-}
-
-function showSentence(m) {
-  const box = $("#liveResult");
-  box.className = "result";
-  box.replaceChildren();
-  $("#resultMeta").textContent = `${m.duration.toFixed(1)} s`;
-  if (!m.segments.length) {
-    box.append(el("div", { class: "none" }, el("strong", { text: "No signs recognised" })));
-    return;
-  }
-  const chips = el("div", { class: "chips" });
-  for (const s of m.segments) chips.append(el("span", { class: "chip " + s.status, text: s.label }));
-  box.append(chips);
-  const best = m.segments.filter((s) => s.status === "confirmed");
-  if (best.length) {
-    box.append(el("p", { class: "muted", text: "Most similar signs for each confirmed sign:" }));
-    for (const s of best.slice(0, 4)) box.append(el("div", { class: "muted", text: s.label.toUpperCase() }), candidateCards(s.candidates));
-  }
-  addHistory(m.segments);
-}
-
-function addHistory(segs) {
-  live.history.push(...segs);
-  const h = $("#history");
-  h.replaceChildren();
-  for (const s of live.history.slice(-40)) h.append(el("span", { class: "chip " + s.status, text: s.label }));
-}
-
-$("#camBtn").addEventListener("click", () => (live.stream ? stopCamera() : startCamera()));
-document.querySelectorAll(".seg-btn").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll(".seg-btn").forEach((x) => x.classList.toggle("active", x === b));
-  live.mode = b.dataset.mode;
-  $("#resultTitle").textContent = live.mode === "sign" ? "Most similar signs" : "Recognised sentence";
-  sendConfig();
-}));
-$("#restK").addEventListener("input", (e) => { $("#restKVal").textContent = (+e.target.value).toFixed(1); sendConfig(); });
-$("#clearHist").addEventListener("click", () => {
-  live.history = [];
-  $("#history").replaceChildren(el("span", { class: "muted", text: "nothing yet" }));
-});
 
 // =================================================================== FILE
 const player = $("#player"), playerOverlay = $("#playerOverlay");
@@ -307,12 +189,13 @@ async function analyzeFile(file) {
   fileUrl = URL.createObjectURL(file);
   const fd = new FormData();
   fd.append("file", file);
-  await runAnalysis(fileUrl, () => fetch("/api/analyze", { method: "POST", body: fd }), file.name);
+  await runAnalysis(fileUrl, () => fetch("/api/analyze" + q(), { method: "POST", body: fd }), file.name);
 }
 
 async function analyzeSample(name) {
-  await runAnalysis(`/media/sentence/${encodeURIComponent(name)}`,
-    () => fetch(`/api/analyze-sample/${encodeURIComponent(name)}`, { method: "POST" }), name);
+  const path = name.split("/").map(encodeURIComponent).join("/");
+  await runAnalysis(`/media/sentence/${path}${q()}`,
+    () => fetch(`/api/analyze-sample/${path}${q()}`, { method: "POST" }), name);
 }
 
 async function runAnalysis(src, request, name) {
@@ -438,4 +321,12 @@ drop.addEventListener("drop", (e) => {
   if (e.dataTransfer.files[0]) analyzeFile(e.dataTransfer.files[0]);
 });
 
-loadInfo().catch((e) => { $("#model").textContent = "model not loaded: " + e.message; });
+initLangs().then(() => {
+  const want = new URLSearchParams(location.search).get("lang");
+  const btn = document.querySelector(`#langSel .seg-btn[data-lang="${want}"]:not(.hidden)`);
+  if (btn && want !== LANG) {
+    LANG = want;
+    document.querySelectorAll("#langSel .seg-btn").forEach((x) => x.classList.toggle("active", x === btn));
+  }
+  return loadInfo();
+}).catch((e) => { $("#model").textContent = "model not loaded: " + e.message; });

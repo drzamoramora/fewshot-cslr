@@ -1,36 +1,30 @@
-"""LESCO web demo: live camera and video-file recognition with the best trained run.
+"""Sign language web demo: video-file recognition with the best trained run.
 
     python -m webapp [--run RUN_ID] [--port 8000]
 
-* Live: the browser sends camera frames (JPEG, ~15 fps) over a WebSocket. The server runs
-  MediaPipe hands + pose on each frame, the phrase detector with its motion gate
-  (lesco/system/live.py), and the recogniser when a phrase ends. Sign mode returns the 3
-  most similar dictionary signs; sentence mode returns the sequence of signs.
 * Video file: an uploaded video (or a LESCO-Sentences sample) goes through the offline
   pipeline (same processing as training). The page plays it and shows each sign as the
   playback reaches it.
+* Language: LESCO, and GSL when its run and data are present (webapp/gsl.py). The GSL
+  samples are sentences of the unseen dev signer. Every API call takes ?lang=lesco|gsl
+  (default lesco).
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
-import struct
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
-import numpy as np
-from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from lesco.evaluation import compare, load_glosses
 from lesco.features import list_sentence_videos, nfc
-from lesco.system.features import square_landmarks
-from lesco.system.live import PhraseDetector
 from lesco.system.recognizer import SignRecognizer
 from lesco.video import _decode_pyav
 
@@ -40,9 +34,10 @@ MAX_UPLOAD_MB = 200
 # telemetry off: a local demo needs no tracing, and it avoids OpenTelemetry version clashes
 app = FastAPI(title="LESCO sign recognition", telemetry={"tracing": False, "metrics": False, "logs": False})
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-STATE: dict = {"rec": None}
+STATE: dict = {"rec": None, "gsl": None}
 RECOGNITION = ThreadPoolExecutor(1, thread_name_prefix="recognise")
-SAMPLE_CACHE: dict[str, dict] = {}
+SAMPLE_CACHE: dict[tuple, dict] = {}
+LANG = Query("lesco", pattern="^(lesco|gsl)$")
 
 
 def rec() -> SignRecognizer:
@@ -51,20 +46,35 @@ def rec() -> SignRecognizer:
     return STATE["rec"]
 
 
+def gsl():
+    if STATE["gsl"] is None:
+        raise HTTPException(404, "GSL is not loaded")
+    return STATE["gsl"]
+
+
+def rec_for(lang: str) -> SignRecognizer:
+    return gsl().rec if lang == "gsl" else rec()
+
+
 def load_model(run_dir: Path):
     STATE["rec"] = SignRecognizer(run_dir)
 
 
+def load_gsl(run_dir: Path):
+    from .gsl import GSLDemo
+    STATE["gsl"] = GSLDemo(run_dir)
+
+
 # ----------------------------------------------------------------- helpers
-def _with_urls(cands: list[dict]) -> list[dict]:
-    return [{**c, "example_url": f"/media/example/{c['example']}"} for c in cands]
+def _with_urls(cands: list[dict], lang: str = "lesco") -> list[dict]:
+    return [{**c, "example_url": f"/media/example/{c['example']}?lang={lang}"} for c in cands]
 
 
-def _decorate(result: dict) -> dict:
+def _decorate(result: dict, lang: str = "lesco") -> dict:
     for s in result.get("segments", []):
-        s["candidates"] = _with_urls(s["candidates"])
+        s["candidates"] = _with_urls(s["candidates"], lang)
     if "as_one_sign" in result:
-        result["as_one_sign"]["candidates"] = _with_urls(result["as_one_sign"]["candidates"])
+        result["as_one_sign"]["candidates"] = _with_urls(result["as_one_sign"]["candidates"], lang)
     return result
 
 
@@ -86,15 +96,28 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+@app.get("/api/languages")
+def languages():
+    return [l for l in ("lesco", "gsl") if STATE["rec" if l == "lesco" else "gsl"] is not None]
+
+
 @app.get("/api/info")
-def info():
-    r = rec()
-    return {**r.summary(), "signs": [{"label": l, "examples": r.examples[l]} for l in r.labels]}
+def info(lang: str = LANG):
+    if lang == "gsl":
+        g = gsl()
+        r, summ = g.rec, g.summary()
+    else:
+        r = rec()
+        summ = r.summary()
+    return {**summ, "lang": lang,
+            "signs": [{"label": l, "examples": r.examples[l]} for l in r.labels]}
 
 
 @app.get("/api/samples")
-def samples():
-    return [{"name": n, "url": f"/media/sentence/{n}"} for n in _samples()]
+def samples(lang: str = LANG):
+    if lang == "gsl":
+        return gsl().sample_list()
+    return [{"name": n, "title": n.removesuffix(".mp4")} for n in _samples()]
 
 
 PREVIEW_HEIGHT = 360
@@ -163,16 +186,22 @@ def _preview(src: Path, span: tuple, key: str) -> Path:
 
 
 @app.get("/media/example/{index}")
-def example(index: int):
-    bank = rec().bank
+def example(index: int, lang: str = LANG):
+    bank = rec_for(lang).bank
     if not 0 <= index < len(bank["paths"]):
         raise HTTPException(404)
+    if lang == "gsl":
+        return FileResponse(gsl().example_video(index), media_type="video/mp4")
     path = _preview(Path(bank["paths"][index]), bank["spans"][index], bank["keys"][index])
     return FileResponse(path, media_type="video/mp4")
 
 
-@app.get("/media/sentence/{name}")
-def sentence_video(name: str):
+@app.get("/media/sentence/{name:path}")
+def sentence_video(name: str, lang: str = LANG):
+    if lang == "gsl":
+        if name not in gsl().samples:
+            raise HTTPException(404)
+        return FileResponse(gsl().sentence_video(name), media_type="video/mp4")
     p = _samples().get(nfc(name))
     if p is None:
         raise HTTPException(404)
@@ -180,7 +209,7 @@ def sentence_video(name: str):
 
 
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...)):
+async def analyze(file: UploadFile = File(...), lang: str = LANG):
     suffix = Path(file.filename or "video.mp4").suffix or ".mp4"
     data = await file.read()
     if len(data) > MAX_UPLOAD_MB * 2**20:
@@ -189,132 +218,31 @@ async def analyze(file: UploadFile = File(...)):
         f.write(data)
         tmp = Path(f.name)
     try:
-        res = await asyncio.get_running_loop().run_in_executor(RECOGNITION, rec().analyze_video, tmp)
+        res = await asyncio.get_running_loop().run_in_executor(RECOGNITION, rec_for(lang).analyze_video, tmp)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, f"could not process the video: {exc}") from exc
     finally:
         tmp.unlink(missing_ok=True)
-    return JSONResponse(_reference(file.filename or "", _decorate(res)))
+    res = _decorate(res, lang)
+    return JSONResponse(res if lang == "gsl" else _reference(file.filename or "", res))
 
 
-@app.post("/api/analyze-sample/{name}")
-async def analyze_sample(name: str):
-    p = _samples().get(nfc(name))
-    if p is None:
-        raise HTTPException(404)
-    if name not in SAMPLE_CACHE:
-        res = await asyncio.get_running_loop().run_in_executor(RECOGNITION, rec().analyze_video, p)
-        SAMPLE_CACHE[name] = _reference(p.name, _decorate(res))
-    return JSONResponse(SAMPLE_CACHE[name])
-
-
-# ------------------------------------------------------------------- live
-class LiveSession:
-    """MediaPipe + phrase detector for one browser connection."""
-
-    def __init__(self, fps: float):
-        from lesco.hands import HandExtractor
-        self.hand_lm, self.pose_lm = HandExtractor()._landmarkers()
-        self.detector = PhraseDetector(fps)
-        self.last_ts = -1
-
-    def close(self):
-        self.hand_lm.close()
-        self.pose_lm.close()
-
-    def process(self, t_ms: float, jpeg: bytes):
-        import mediapipe as mp
-        from lesco.hands import _assign_sides
-        bgr = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
-        if bgr is None:
-            return None, None
-        H, W = bgr.shape[:2]
-        img = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-        ts = max(int(t_ms), self.last_ts + 1)
-        self.last_ts = ts
-        pose = np.full((33, 4), np.nan, np.float32)
-        hands = np.full((2, 21, 3), np.nan, np.float32)
-        pr = self.pose_lm.detect_for_video(img, ts)
-        if pr.pose_landmarks:
-            pose[:] = [(p.x, p.y, p.z, p.visibility) for p in pr.pose_landmarks[0]]
-        hr = self.hand_lm.detect_for_video(img, ts)
-        found = [np.array([(p.x, p.y, p.z) for p in lm], np.float32) for lm in hr.hand_landmarks]
-        for slot, lm in _assign_sides(found, pose):
-            hands[slot] = lm
-        h, p = square_landmarks(hands, pose, W, H)
-        phrase = self.detector.push(t_ms / 1000.0, h, p)
-        d = self.detector
-        line = None
-        if not np.isnan(pose[11, 0]) and not np.isnan(pose[12, 0]):
-            line = float((pose[11, 1] + pose[12, 1]) / 2 + d.rest_k * d.sw)   # y is in frame-height units
-        msg = {"type": "frame", "status": d.status(), "rest_line": line,
-               "shoulders": not (np.isnan(pose[11, 0]) or np.isnan(pose[12, 0])),
-               "hands": [None if np.isnan(x[0, 0]) else np.round(x[:, :2], 4).tolist() for x in hands]}
-        return msg, phrase
-
-
-def recognise_phrase(phrase: dict) -> dict:
-    r = rec()
-    base = {"t0": phrase["t0"], "duration": phrase["duration"], "peak_speed": phrase["peak_speed"]}
-    if not phrase["passed_gate"]:
-        return {"type": "ignored", "reason": "no hand movement", **base}
-    feats, times = r.features(phrase)
-    if phrase["mode"] == "sign":
-        from lesco.system.features import step_active
-        res = r.search(feats, 3, step_active(phrase["active"]))
-        return {"type": "sign", **base, "rejected": res["rejected"], "threshold": res["threshold"],
-                "candidates": _with_urls(res["candidates"])}
-    segs = r.transcribe_steps(feats, times)
-    for s in segs:
-        s["candidates"] = _with_urls(s["candidates"])
-    return {"type": "sentence", **base, "segments": segs}
-
-
-@app.websocket("/ws/live")
-async def live(ws: WebSocket):
-    await ws.accept()
+@app.post("/api/analyze-sample/{name:path}")
+async def analyze_sample(name: str, lang: str = LANG):
     loop = asyncio.get_running_loop()
-    mp_pool = ThreadPoolExecutor(1, thread_name_prefix="mediapipe")
-    session = await loop.run_in_executor(mp_pool, LiveSession, rec().cfg.target_fps)
-    send_lock = asyncio.Lock()
-
-    async def send(msg):
-        async with send_lock:
-            await ws.send_text(json.dumps(msg, default=float))
-
-    async def recognise(phrase):
-        await send({"type": "processing"})
-        try:
-            out = await loop.run_in_executor(RECOGNITION, recognise_phrase, phrase)
-        except Exception as exc:  # noqa: BLE001
-            out = {"type": "error", "message": str(exc)}
-        await send(out)
-
-    await send({"type": "ready"})
-    try:
-        while True:
-            m = await ws.receive()
-            if m.get("type") == "websocket.disconnect":
-                break
-            if m.get("bytes"):
-                b = m["bytes"]
-                t_ms = struct.unpack("<d", b[:8])[0]
-                msg, phrase = await loop.run_in_executor(mp_pool, session.process, t_ms, b[8:])
-                if msg:
-                    await send(msg)
-                if phrase is not None:
-                    asyncio.create_task(recognise(phrase))
-            elif m.get("text"):
-                c = json.loads(m["text"])
-                if c.get("type") == "config":
-                    d = session.detector
-                    if c.get("mode") in ("sign", "sentence"):
-                        d.mode = c["mode"]
-                    if c.get("rest_k"):
-                        d.rest_k = float(c["rest_k"])
-                    d.reset()
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await loop.run_in_executor(mp_pool, session.close)
-        mp_pool.shutdown(wait=False)
+    if (lang, name) in SAMPLE_CACHE:
+        return JSONResponse(SAMPLE_CACHE[(lang, name)])
+    if lang == "gsl":
+        g = gsl()
+        if name not in g.samples:
+            raise HTTPException(404)
+        res = _decorate(await loop.run_in_executor(RECOGNITION, g.analyze_sample, name), lang)
+    else:
+        p = _samples().get(nfc(name))
+        if p is None:
+            raise HTTPException(404)
+        res = _reference(p.name, _decorate(await loop.run_in_executor(RECOGNITION, rec().analyze_video, p)))
+    SAMPLE_CACHE[(lang, name)] = res
+    return JSONResponse(res)
