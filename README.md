@@ -190,16 +190,12 @@ opens GSL directly). GSL appears when its trained run (`artifacts/gsl/e28_k10_f1
 - the dictionary tab shows each gloss with an example cut from a training sentence at the
   boundaries found by re-alignment.
 
-- **Live camera** (LESCO). In *one sign* mode, raise your hands, sign, and lower them; the page
-  shows the 3 most similar dictionary signs. In *sentence* mode, sign a whole sentence and
-  get its sequence of signs. Keep your hands below the dashed rest line between signs.
-- **Video file.** Upload a video or pick one of the LESCO sentences. The page plays it and
-  shows each recognized sign when playback reaches it.
+The page has two tabs:
+- **Video file.** Upload a video or pick one of the sample sentences. The page plays it and
+  shows each recognized sign when playback reaches it, with a timeline, alternatives, a
+  dictionary example of each sign, the hand landmarks, and the comparison with the correct
+  sentence for the samples.
 - **Dictionary.** Every sign the model knows, with one example.
-
-Movements without real hand motion are ignored, and a sign that matches no dictionary sign
-well shows "No clear match" instead of a guess. Camera access works on `localhost` or over
-HTTPS.
 
 ## Citation
 
