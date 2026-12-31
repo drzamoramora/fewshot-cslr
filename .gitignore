@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Generated: feature caches, research artifacts, trained runs
+artifacts/
+runs/
+
+# Video data (not redistributed by default; see README "Data")
+LESCO-Signs/
+LESCO-Sentences/
+data/original_videos/
+data/recordings/
+
+# Private scratch (old notebook)
+archive/
+external/
+
+# Manuscript and literature (not part of the code release)
+IEEE-Access/
+papers/

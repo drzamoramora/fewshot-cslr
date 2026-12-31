@@ -1,0 +1,163 @@
+{
+  "_comment": "Reference sign (gloss) sequences for each sentence video, using only the class names in LESCO-Signs. Entries with verified=false are drafts derived from the Spanish sentence and must be checked by a LESCO signer (sign order and which signs are actually produced).",
+  "bomberos_Estan quemando basura.mp4": {
+    "glosses": [
+      "ellos",
+      "fosforo",
+      "fuego",
+      "basura"
+    ],
+    "verified": true
+  },
+  "bomberos_Están cortando árboles sin permiso.mp4": {
+    "glosses": [
+      "arboles",
+      "talar",
+      "nopermiso"
+    ],
+    "verified": true
+  },
+  "bomberos_Mi cocina está en fuego.mp4": {
+    "glosses": [
+      "mi",
+      "cocina",
+      "fuego"
+    ],
+    "verified": true
+  },
+  "bomberos_Se está quemando mi casa.mp4": {
+    "glosses": [
+      "mi",
+      "casa",
+      "fuego"
+    ],
+    "verified": true
+  },
+  "bomberos_Se incendia la casa de mi vecino.mp4": {
+    "glosses": [
+      "vecino",
+      "ahi",
+      "fuego"
+    ],
+    "verified": true
+  },
+  "cruz_A mi mamá le está dando un ataque cardíaco.mp4": {
+    "glosses": [
+      "mi",
+      "madre",
+      "ataquecorazon"
+    ],
+    "verified": true
+  },
+  "cruz_Me duele el estómago.mp4": {
+    "glosses": [
+      "yo",
+      "dolorestomago"
+    ],
+    "verified": true
+  },
+  "cruz_Mi hijo está intoxicado con veneno.mp4": {
+    "glosses": [
+      "mi",
+      "hijo",
+      "veneno"
+    ],
+    "verified": true
+  },
+  "cruz_Mi padre se ha desmayado.mp4": {
+    "glosses": [
+      "mi",
+      "padre",
+      "desmayar"
+    ],
+    "verified": true
+  },
+  "cruz_estoy vomitando mucho.mp4": {
+    "glosses": [
+      "yo",
+      "vomitar"
+    ],
+    "verified": true
+  },
+  "policia_Mi esposa va a dar a luz.mp4": {
+    "glosses": [
+      "mi",
+      "esposa",
+      "nacerbebe"
+    ],
+    "verified": true
+  },
+  "policia_Mi hermana está inconsciente.mp4": {
+    "glosses": [
+      "mi",
+      "hermana",
+      "inconsciente"
+    ],
+    "verified": true
+  },
+  "policia_Mi marido me ha agredido.mp4": {
+    "glosses": [
+      "mi",
+      "esposo",
+      "violento"
+    ],
+    "verified": true
+  },
+  "policia_Mi padre esta ebrio y violento.mp4": {
+    "glosses": [
+      "mi",
+      "padre",
+      "ebrio",
+      "violento"
+    ],
+    "verified": false
+  },
+  "policia_Mi tío tiene un arma de fuego.mp4": {
+    "glosses": [
+      "mi",
+      "tio",
+      "tener",
+      "pistola"
+    ],
+    "verified": true
+  },
+  "transito_Atropelle a una persona .mp4": {
+    "glosses": [
+      "yo",
+      "atropellar"
+    ],
+    "verified": true
+  },
+  "transito_Hay un accidente de tránsito.mp4": {
+    "glosses": [
+      "ahi",
+      "chocar"
+    ],
+    "verified": true
+  },
+  "transito_Hay una persona fallecida en la calle.mp4": {
+    "glosses": [
+      "ahi",
+      "calle",
+      "personaacostada",
+      "muerto"
+    ],
+    "verified": true
+  },
+  "transito_Mi automóvil no arranca.mp4": {
+    "glosses": [
+      "mi",
+      "carro",
+      "llavecarro"
+    ],
+    "verified": true
+  },
+  "transito_tuve una colisión con otro carro.mp4": {
+    "glosses": [
+      "yo",
+      "carro",
+      "chocar"
+    ],
+    "verified": true
+  }
+}

@@ -1,0 +1,17 @@
+# Minimum versions; the exact versions used for the paper are in requirements-lock.txt
+# core (landmark system, training, research pipeline)
+torch>=2.3
+numpy
+scikit-learn
+opencv-python
+av
+mediapipe>=0.10
+tqdm
+# research only: V-JEPA 2.1 and the other video encoders, figures
+torchvision
+transformers>=4.53
+matplotlib
+# web demo
+fastapi>=0.115
+uvicorn[standard]
+python-multipart

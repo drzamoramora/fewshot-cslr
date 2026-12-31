@@ -1,0 +1,3 @@
+{
+  "_comment": "Dictionary videos that contain more than one sign. Each entry splits a video into [label, start_s, end_s] parts (end null = to the end of the video); every part becomes an independent dictionary example and the original file is not modified. Example: \"madre/madre_1.mp4\": [[\"mi\", 0.0, 0.83], [\"madre\", 0.83, null]]. (madre_1.mp4 was instead trimmed on disk; the original is in data/original_videos/.)"
+}

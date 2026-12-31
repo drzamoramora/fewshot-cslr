@@ -1,0 +1,18 @@
+# Exact versions used for every result in the paper (Python 3.12.12, macOS arm64, MPS).
+# Install with: pip install -r requirements-lock.txt
+torch==2.15.0
+torchvision==0.29.2
+numpy==2.5.5
+scikit-learn==1.9.1
+scipy==1.18.1
+opencv-python==5.1.0.95
+av==19.0.2
+mediapipe==1.2.3
+tqdm==4.70.1
+transformers==5.23.0
+matplotlib==3.11.2
+pillow==13.0.0
+fastapi==0.165.1
+uvicorn==0.55.0
+websockets==17.4
+python-multipart==0.0.34

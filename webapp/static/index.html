@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LESCO Sign Recognition</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo" aria-hidden="true">✋</span>
+    <div>
+      <h1>LESCO Sign Recognition</h1>
+      <p class="sub">Costa Rican Sign Language · MediaPipe landmarks · BiLSTM + temporal classifier + DTW</p>
+    </div>
+  </div>
+  <div id="model" class="model">loading model…</div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="file" role="tab">Video file</button>
+  <button class="tab" data-tab="live" role="tab">Live camera</button>
+  <button class="tab" data-tab="dict" role="tab">Dictionary</button>
+</nav>
+
+<main>
+  <!-- ============================== LIVE ============================== -->
+  <section id="tab-live" class="panel">
+    <div class="grid">
+      <div class="col">
+        <div id="stage" class="stage mirrored">
+          <video id="cam" autoplay playsinline muted></video>
+          <canvas id="camOverlay"></canvas>
+          <div id="camPlaceholder" class="placeholder">Camera off</div>
+        </div>
+        <div class="controls">
+          <button id="camBtn" class="primary">Start camera</button>
+          <div class="seg" role="radiogroup" aria-label="Mode">
+            <button class="seg-btn active" data-mode="sign">One sign</button>
+            <button class="seg-btn" data-mode="sentence">Sentence</button>
+          </div>
+          <label class="slider">Rest line
+            <input id="restK" type="range" min="0.8" max="3" step="0.1" value="2.0">
+            <span id="restKVal">2.0</span>
+          </label>
+          <label class="slider"><input id="showLow" type="checkbox"> Show low-confidence guesses</label>
+          <span id="status" class="pill idle">idle</span>
+        </div>
+        <p class="hint">Frame yourself from the waist up with both shoulders visible. Rest your hands
+          below the dashed line between signs. Raise your hands and sign; the result appears when
+          your hands go back down. Hands that do not move are ignored.</p>
+        <div id="warn" class="warn hidden"></div>
+      </div>
+
+      <div class="col">
+        <div class="card">
+          <div class="card-head">
+            <h2 id="resultTitle">Most similar signs</h2>
+            <span id="resultMeta" class="muted"></span>
+          </div>
+          <div id="liveResult" class="result empty">Make a sign to see the 3 most similar dictionary signs.</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Recognised so far</h2>
+            <button id="clearHist" class="ghost">Clear</button>
+          </div>
+          <div id="history" class="chips"><span class="muted">nothing yet</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== FILE ============================== -->
+  <section id="tab-file" class="panel active">
+    <div class="filebar">
+      <label class="drop" id="drop">
+        <input id="fileInput" type="file" accept="video/*">
+        <strong>Choose a video</strong> or drop it here
+      </label>
+      <span class="muted">or a sample sentence</span>
+      <select id="sampleSel"><option value="">LESCO-Sentences…</option></select>
+      <span id="fileStatus" class="muted"></span>
+    </div>
+
+    <div class="grid">
+      <div class="col">
+        <div class="stage" id="playerStage">
+          <video id="player" controls playsinline></video>
+          <canvas id="playerOverlay"></canvas>
+          <div id="playerPlaceholder" class="placeholder">No video yet</div>
+        </div>
+        <div id="timeline" class="timeline"><div id="playhead" class="playhead"></div></div>
+        <div id="nowSign" class="now"></div>
+      </div>
+      <div class="col">
+        <div class="card">
+          <div class="card-head"><h2>Detected signs</h2><span id="fileMeta" class="muted"></span></div>
+          <ol id="segList" class="seglist"><li class="muted">Load a video to start.</li></ol>
+          <div id="refBox" class="ref hidden"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Whole video as one sign</h2></div>
+          <div id="oneSign" class="result empty">—</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================== DICTIONARY =========================== -->
+  <section id="tab-dict" class="panel">
+    <p class="muted">The signs the model knows, with one dictionary example each (hover to play).</p>
+    <div id="dictGrid" class="dict"></div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
