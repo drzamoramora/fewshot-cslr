@@ -59,13 +59,27 @@ def _boxes() -> dict:
     return out
 
 
+def frozen_recognizer(run_dir: Path) -> SignRecognizer:
+    """A GSL run with the paper's frozen decode rule (thresholds scaled by the vocabulary size)."""
+    rec = SignRecognizer(run_dir)
+    K = len(rec.labels)
+    med = float(np.median([max(1, int(a.sum())) for a in rec.bank["actives"]]))
+    rec.cfg = replace(rec.cfg, min_confidence=ALPHA_MC / K, confirm_threshold=ALPHA_CT / K,
+                      min_segment_steps=max(1, int(round(BETA_MS * med))), blank_scale=BLANK)
+    return rec
+
+
+class UploadOnly:
+    """GSL for a deployed demo (webapp --assets): the model for uploaded videos only; samples
+    and dictionary videos come from the exported assets (tools/build_space.py)."""
+
+    def __init__(self, run_dir: Path):
+        self.rec = frozen_recognizer(run_dir)
+
+
 class GSLDemo:
     def __init__(self, run_dir: Path = DEFAULT_RUN):
-        self.rec = SignRecognizer(run_dir)
-        K = len(self.rec.labels)
-        med = float(np.median([max(1, int(a.sum())) for a in self.rec.bank["actives"]]))
-        self.rec.cfg = replace(self.rec.cfg, min_confidence=ALPHA_MC / K, confirm_threshold=ALPHA_CT / K,
-                               min_segment_steps=max(1, int(round(BETA_MS * med))), blank_scale=BLANK)
+        self.rec = frozen_recognizer(run_dir)
         self.cuts = json.loads((run_dir / "cuts.json").read_text(encoding="utf-8"))
         self.boxes = _boxes()
         self.lock = threading.Lock()

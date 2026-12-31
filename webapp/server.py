@@ -8,11 +8,15 @@
 * Language: LESCO, and GSL when its run and data are present (webapp/gsl.py). The GSL
   samples are sentences of the unseen dev signer. Every API call takes ?lang=lesco|gsl
   (default lesco).
+* Deployed mode (--assets DIR, e.g. a Hugging Face Space): the page data, sample results and
+  videos are read from a snapshot exported by tools/build_space.py, so the datasets need not
+  be present; the models still run on uploaded videos.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -34,7 +38,7 @@ MAX_UPLOAD_MB = 200
 # telemetry off: a local demo needs no tracing, and it avoids OpenTelemetry version clashes
 app = FastAPI(title="LESCO sign recognition", telemetry={"tracing": False, "metrics": False, "logs": False})
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
-STATE: dict = {"rec": None, "gsl": None}
+STATE: dict = {"rec": None, "gsl": None, "assets": None}
 RECOGNITION = ThreadPoolExecutor(1, thread_name_prefix="recognise")
 SAMPLE_CACHE: dict[tuple, dict] = {}
 LANG = Query("lesco", pattern="^(lesco|gsl)$")
@@ -60,9 +64,29 @@ def load_model(run_dir: Path):
     STATE["rec"] = SignRecognizer(run_dir)
 
 
-def load_gsl(run_dir: Path):
-    from .gsl import GSLDemo
-    STATE["gsl"] = GSLDemo(run_dir)
+def load_gsl(run_dir: Path, upload_only: bool = False):
+    from .gsl import GSLDemo, UploadOnly
+    STATE["gsl"] = UploadOnly(run_dir) if upload_only else GSLDemo(run_dir)
+
+
+def set_assets(path: Path):
+    STATE["assets"] = Path(path)
+
+
+def sample_key(name: str) -> str:
+    """File name of a sample in the exported assets."""
+    return hashlib.sha1(nfc(name).encode("utf-8")).hexdigest()[:16]
+
+
+def _asset(lang: str, *parts: str) -> Path:
+    p = STATE["assets"] / lang / Path(*parts)
+    if not p.exists():
+        raise HTTPException(404)
+    return p
+
+
+def _asset_json(lang: str, *parts: str):
+    return json.loads(_asset(lang, *parts).read_text(encoding="utf-8"))
 
 
 # ----------------------------------------------------------------- helpers
@@ -98,11 +122,16 @@ def index():
 
 @app.get("/api/languages")
 def languages():
-    return [l for l in ("lesco", "gsl") if STATE["rec" if l == "lesco" else "gsl"] is not None]
+    loaded = [l for l in ("lesco", "gsl") if STATE["rec" if l == "lesco" else "gsl"] is not None]
+    if STATE["assets"]:
+        return [l for l in loaded if (STATE["assets"] / l / "info.json").exists()]
+    return loaded
 
 
 @app.get("/api/info")
 def info(lang: str = LANG):
+    if STATE["assets"]:
+        return _asset_json(lang, "info.json")
     if lang == "gsl":
         g = gsl()
         r, summ = g.rec, g.summary()
@@ -115,6 +144,8 @@ def info(lang: str = LANG):
 
 @app.get("/api/samples")
 def samples(lang: str = LANG):
+    if STATE["assets"]:
+        return _asset_json(lang, "samples.json")
     if lang == "gsl":
         return gsl().sample_list()
     return [{"name": n, "title": n.removesuffix(".mp4")} for n in _samples()]
@@ -187,6 +218,8 @@ def _preview(src: Path, span: tuple, key: str) -> Path:
 
 @app.get("/media/example/{index}")
 def example(index: int, lang: str = LANG):
+    if STATE["assets"]:
+        return FileResponse(_asset(lang, "examples", f"{index}.mp4"), media_type="video/mp4")
     bank = rec_for(lang).bank
     if not 0 <= index < len(bank["paths"]):
         raise HTTPException(404)
@@ -198,6 +231,8 @@ def example(index: int, lang: str = LANG):
 
 @app.get("/media/sentence/{name:path}")
 def sentence_video(name: str, lang: str = LANG):
+    if STATE["assets"]:
+        return FileResponse(_asset(lang, "sentences", f"{sample_key(name)}.mp4"), media_type="video/mp4")
     if lang == "gsl":
         if name not in gsl().samples:
             raise HTTPException(404)
@@ -231,6 +266,8 @@ async def analyze(file: UploadFile = File(...), lang: str = LANG):
 
 @app.post("/api/analyze-sample/{name:path}")
 async def analyze_sample(name: str, lang: str = LANG):
+    if STATE["assets"]:
+        return JSONResponse(_asset_json(lang, "results", f"{sample_key(name)}.json"))
     loop = asyncio.get_running_loop()
     if (lang, name) in SAMPLE_CACHE:
         return JSONResponse(SAMPLE_CACHE[(lang, name)])

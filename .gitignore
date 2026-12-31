@@ -21,3 +21,6 @@ external/
 # Manuscript and literature (not part of the code release)
 IEEE-Access/
 papers/
+
+# Built Hugging Face Space (tools/build_space.py)
+deploy/

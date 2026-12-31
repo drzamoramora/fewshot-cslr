@@ -17,6 +17,9 @@ The method:
 - has model files of 10 to 22 MB;
 - includes a web demo that recognizes signs in videos.
 
+**Online demo:** https://huggingface.co/spaces/doczamora/fewshot-cslr (sample sentences and the
+dictionary for LESCO and GSL; to try your own videos, run the demo locally as described below).
+
 ## How it works
 
 1. **Landmarks.** [MediaPipe](https://ai.google.dev/edge/mediapipe) finds the hands and the
@@ -178,6 +181,10 @@ the others are cached in `artifacts/`.
 .venv/bin/python -m webapp --run 2026120    # a specific run (id prefix)
 .venv/bin/python -m webapp --no-gsl         # LESCO only
 ```
+
+The online demo is a static copy of this page made by `tools/build_space.py --static`
+(pre-computed results for the sample sentences, no upload). `tools/build_space.py` without
+`--static` builds a Docker version with uploads, for hosts that run containers.
 
 A selector in the header switches between **LESCO** and **GSL** (`http://127.0.0.1:8000/?lang=gsl`
 opens GSL directly). GSL appears when its trained run (`artifacts/gsl/e28_k10_f1_r1`, made by

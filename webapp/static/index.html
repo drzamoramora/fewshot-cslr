@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign Language Recognition</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
 <header>
@@ -37,10 +37,13 @@
         <input id="fileInput" type="file" accept="video/*">
         <strong>Choose a video</strong> or drop it here
       </label>
-      <span class="muted">or a sample sentence</span>
+      <span class="muted" id="orSample">or a sample sentence</span>
       <select id="sampleSel"><option value="">Sample sentences…</option></select>
       <span id="fileStatus" class="muted"></span>
     </div>
+    <p id="staticNote" class="muted static-note hidden">This online version shows pre-computed sample sentences.
+      To try your own videos, run the demo on your computer:
+      <a href="https://github.com/drzamoramora/fewshot-cslr" target="_blank" rel="noopener">github.com/drzamoramora/fewshot-cslr</a>.</p>
 
     <div class="grid">
       <div class="col">
@@ -82,6 +85,6 @@
 </footer>
 
 <div id="toast" class="toast hidden"></div>
-<script src="/static/app.js?v=3"></script>
+<script src="/static/app.js?v=4"></script>
 </body>
 </html>

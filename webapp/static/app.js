@@ -9,6 +9,15 @@ const HAND_EDGES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10]
 let INFO = null;
 let LANG = "lesco";
 const q = () => `?lang=${LANG}`;
+
+// Static mode (window.STATIC_DEMO, set by the static build of tools/build_space.py): no server.
+// The page reads the exported snapshot (demo_assets/) instead of the API, and uploading a
+// video is not available (it needs the models, i.e. the demo run locally).
+const STATIC = !!window.STATIC_DEMO;
+const SAMPLE_KEYS = {};
+const A = (...p) => ["demo_assets", LANG, ...p].join("/");
+const exampleUrl = (i) => (STATIC ? A("examples", `${i}.mp4`) : `/media/example/${i}${q()}`);
+const fixUrl = (u) => (STATIC ? u.replace(/^\/media\/example\/(\d+)\?lang=(\w+)$/, "demo_assets/$2/examples/$1.mp4") : u);
 const LANGS = {
   lesco: { title: "LESCO Sign Recognition",
            sub: "Costa Rican Sign Language · MediaPipe landmarks · BiLSTM + temporal classifier + DTW",
@@ -86,7 +95,7 @@ function candidateCards(cands) {
     const bar = el("div", { class: "bar" }, el("i"));
     bar.firstChild.style.width = pct(c.score);
     box.append(el("div", { class: "cand" + (i === 0 ? " top" : "") },
-      exampleVideo(c.example_url),
+      exampleVideo(fixUrl(c.example_url)),
       el("div", { class: "body" },
         el("div", { class: "rank", text: `#${i + 1}` }),
         el("div", { class: "label", text: c.label }),
@@ -121,7 +130,7 @@ document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () 
 
 // ------------------------------------------------------------- model info
 async function loadInfo() {
-  const r = await fetch("/api/info" + q());
+  const r = await fetch(STATIC ? A("info.json") : "/api/info" + q());
   if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
   INFO = await r.json();
   const m = INFO.metrics || {};
@@ -139,7 +148,7 @@ async function loadInfo() {
   const grid = $("#dictGrid");
   grid.replaceChildren();
   for (const s of INFO.signs) {
-    const v = exampleVideo(`/media/example/${s.examples[0]}${q()}`, false);
+    const v = exampleVideo(exampleUrl(s.examples[0]), false);
     const card = el("div", { class: "cand" }, v,
       el("div", { class: "body" }, el("div", { class: "label", text: s.label }),
         el("div", { class: "score", text: `${s.examples.length} examples` })));
@@ -147,7 +156,8 @@ async function loadInfo() {
     card.addEventListener("mouseleave", () => { v.pause(); v.currentTime = 0; });
     grid.append(card);
   }
-  const samples = await (await fetch("/api/samples" + q())).json();
+  const samples = await (await fetch(STATIC ? A("samples.json") : "/api/samples" + q())).json();
+  for (const s of samples) SAMPLE_KEYS[s.name] = s.key;
   const sel = $("#sampleSel");
   sel.replaceChildren(el("option", { value: "", text: LANG === "gsl" ? "GSL sentences (unseen signer)…" : "LESCO-Sentences…" }));
   for (const s of samples) sel.append(el("option", { value: s.name, text: s.title }));
@@ -172,7 +182,12 @@ async function setLang(lang) {
 
 async function initLangs() {
   let langs = ["lesco"];
-  try { langs = await (await fetch("/api/languages")).json(); } catch (e) { /* LESCO only */ }
+  try { langs = await (await fetch(STATIC ? "demo_assets/languages.json" : "/api/languages")).json(); } catch (e) { /* LESCO only */ }
+  if (STATIC) {
+    $("#drop").classList.add("hidden");
+    $("#orSample").textContent = "Pick a sample sentence:";
+    $("#staticNote").classList.remove("hidden");
+  }
   document.querySelectorAll("#langSel .seg-btn").forEach((b) => {
     b.classList.toggle("hidden", !langs.includes(b.dataset.lang));
     b.addEventListener("click", () => setLang(b.dataset.lang));
@@ -193,6 +208,11 @@ async function analyzeFile(file) {
 }
 
 async function analyzeSample(name) {
+  if (STATIC) {
+    const k = SAMPLE_KEYS[name];
+    await runAnalysis(A("sentences", `${k}.mp4`), () => fetch(A("results", `${k}.json`)), name);
+    return;
+  }
   const path = name.split("/").map(encodeURIComponent).join("/");
   await runAnalysis(`/media/sentence/${path}${q()}`,
     () => fetch(`/api/analyze-sample/${path}${q()}`, { method: "POST" }), name);
@@ -238,7 +258,7 @@ function renderFileResult(r) {
       el("div", { class: "t", text: `${fmtT(s.start)}–${fmtT(s.end)}` }),
       el("div", {}, el("div", { class: "g " + s.status, text: s.status === "confirmed" ? s.label : `${s.label}?` }),
         el("div", { class: "alts", text: `${pct(s.confidence)}${alts ? " · also: " + alts : ""}` })),
-      exampleVideo(s.candidates[0].example_url));
+      exampleVideo(fixUrl(s.candidates[0].example_url)));
     li.addEventListener("click", () => { player.currentTime = s.start; player.play(); });
     list.append(li);
     const b = el("div", { class: "seg-block " + s.status, text: s.label });
