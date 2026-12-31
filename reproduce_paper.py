@@ -83,6 +83,13 @@ STEPS = [
     ("unified_candidate", "SPOTER + blank + re-alignment on GSL SI dev and LESCO (E29)",
      ["zsh", "-c", "zsh scripts/paper/e29_gsl_combo.sh && zsh scripts/paper/e29_lesco_combo.sh"],
      A / "gsl" / "e29_k10_spoter_r1_s13" / "sweep.log"),
+    ("gsl_ctc", "GSL: CTC baselines with the same data budget, SI dev only (E30)",
+     ["zsh", "-c", f"{PY} experiments/gsl_ctc.py --run e28_k3_f1_r1 --train real synth real+synth --epochs 150 --eval-every 10 && "
+                   f"{PY} experiments/gsl_ctc.py --run e28_k10_f1_r1 --train real real+synth --epochs 150 --eval-every 10 && "
+                   f"{PY} experiments/gsl_ctc.py --run e28_k10_f1_r1 --train all --epochs 80 --eval-every 10"],
+     A / "gsl_ctc" / "e28_k10_f1_r1_all_s13.json"),
+    ("signing_speed", "Signing speed in GSL and LESCO, and GSL dev error by speed (E31)",
+     [PY, "experiments/signing_speed.py"], A / "signing_speed.json"),
     ("efficiency", "CPU time per stage, model sizes (run with the CPU otherwise idle)",
      [PY, "experiments/efficiency.py", "--gsl-run", "artifacts/gsl/e28_k3_r1_s15"],
      A / "efficiency" / "results.json"),

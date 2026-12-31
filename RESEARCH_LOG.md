@@ -1451,6 +1451,64 @@ Test equals dev within 0.004: the decisions taken on dev did not overfit it.
   - These are different tasks; the published numbers are an upper reference, not a
     like-for-like comparison.
 
+### E30. CTC baselines with the same data budget on GSL (2026-12-31; SI dev only)
+
+`experiments/gsl_ctc.py` → `artifacts/gsl_ctc/`. Question raised while writing: our GSL
+dictionary is cut from labeled training sentences (849 for k = 3, 2,539 for k = 10, of
+8,821), so would a standard CTC model trained on those same sentences do better?
+Same features (the run's featurizer), the BiLSTM of the segmenter (2 × 192), CTC, greedy
+decoding, seed 13, last epoch (150; 80 for "all"). Dev WER, split into dev sentences whose
+gloss sequence occurs among the training sentences ("seen") or not ("unseen").
+
+GSL has only ~300 distinct sentences: the 849 k = 3 sentences hold 216 distinct sequences
+and cover 481 of the 588 dev sentences (82 %); the full training split covers 583.
+
+| k | system | training data | all | seen | unseen |
+|---|---|---|---|---|---|
+| 3 | ours (frozen, s13) | dictionary | 0.742 | 0.701 | 0.868 |
+| 3 | CTC synthetic | dictionary | 0.881 | 0.858 | 0.951 |
+| 3 | CTC real | 849 sentences | 0.265 | 0.146 | 0.632 |
+| 3 | CTC real + synthetic | both | 0.259 | 0.175 | 0.521 |
+| 10 | ours (frozen, s13) | dictionary | 0.613 | 0.584 | 0.708 |
+| 10 | CTC real | 2,539 sentences | 0.156 | 0.039 | 0.542 |
+| 10 | CTC real + synthetic | both | 0.129 | 0.058 | 0.362 |
+| all | CTC real | 8,814 sentences | 0.021 | 0.018 | (5 sentences) |
+
+- **Dictionary only** (our target setting): our method beats CTC on the same synthetic
+  sentences (0.742 vs 0.881), as on LESCO (0.161 vs 0.267, E22).
+- **With labeled sentences**: CTC is far better, partly by memorizing repeated sentences
+  (seen 0.146), but also on unseen sentences (0.632 vs 0.868): whole sentences teach real
+  transitions at real speed (E31), which the dictionary method lacks.
+- **All sentences**: the landmark features with a plain BiLSTM-CTC reach 0.021 on SI dev
+  (not comparable to the published 0.061 on test; the test split was not used).
+- Consequence for the paper: the method is for the dictionary-only stage of a new language;
+  once a few hundred labeled sentences exist, train on them. Written into Section VII-C
+  (Table X), the abstract, the contributions, the limitations and the conclusion.
+
+### E31. Signing speed: why cutting GSL sentences is hard (2026-12-31)
+
+`experiments/signing_speed.py` → `artifacts/signing_speed.json`. No test data.
+
+- **GSL** (SI training split, annotated boundaries of E27, 6,822 sentences):
+  - 1.25 signs per second (median, first sign start to last sign end);
+  - median duration of a sign inside a sentence: 0.57 s;
+  - median pause between two consecutive signs: 0.30 s; 41 % of pauses last 0.27 s or
+    less, and 6 % at most 0.13 s (one step).
+- **LESCO** (20 sentences, reference signs over the active span of the motion mask):
+  0.41 signs per second; a dictionary sign signed alone lasts 1.33 s (median).
+- GSL signers sign about **three times faster** than in the LESCO sentences, and a sign
+  inside a GSL sentence is less than half as long as a LESCO dictionary sign. The median
+  cut error of the GSL dictionary (E28: 3.5–4.25 frames at 15 fps, 0.23–0.28 s) is close to
+  the median pause between signs and to half a sign.
+- **Error vs speed inside GSL** (frozen method, SI dev, 462 sentences with matching
+  boundaries, thirds by signing rate 0.97 / 1.15 / 1.43 signs/s):
+  - k = 3 s13: WER 0.749 / 0.712 / 0.754;
+  - k = 10 s13: WER 0.620 / 0.586 / 0.608.
+  The error does **not** grow with speed inside GSL: the whole dataset is in the fast
+  regime relative to the dictionary and the synthetic sentences, so the difficulty is
+  shared by all its sentences. Speed explains the gap between the corpora, not the
+  differences between GSL sentences.
+
 ## Scaling to more signs (plan for a second paper)
 
 The goal of this first paper is a method that generalises, so a later paper can grow the vocabulary. This section records what in the current system is vocabulary-independent and what must be revisited when signs are added.

@@ -37,7 +37,7 @@ SPLIT = GSL / "meta" / "split" / "GSL_split" / "GSL_continuous"
 DEFAULT_RUN = ROOT / "artifacts" / "gsl" / "e28_k10_f1_r1"     # frozen method, 10 examples per gloss, seed 13
 CACHE = ROOT / "artifacts" / "previews" / "gsl"
 SRC_FPS, STEP_FRAMES = 30.0, 2                                 # GSL frames at 30 fps; one step = 2 frames
-SAMPLES_PER_SCENARIO = 2
+SAMPLES = 30
 PREVIEW_HEIGHT = 360
 ALPHA_MC, ALPHA_CT, BETA_MS, BLANK = 15.2, 22.8, 0.3, 0.2       # frozen decode rule (paper, Section IV)
 
@@ -93,21 +93,25 @@ class GSLDemo:
 
     # ------------------------------------------------------------ samples
     def _pick_samples(self) -> dict[str, list[str]]:
-        """A few sentences of signer 3 (SI dev), first repetition, per scenario: key -> glosses."""
-        per: dict[str, int] = {}
-        out = {}
+        """Sample sentences of signer 3 (SI dev, never seen in training): key -> glosses.
+
+        A fixed random draw (seed 0) of SAMPLES distinct sentences (first repetition, at
+        least 3 glosses, each gloss sequence once), so the samples are representative of
+        the dev split, neither the easiest nor repeats of one sentence; no selection by
+        result."""
+        seen, pool = set(), []
         for line in (SPLIT / "gsl_split_SI_dev.csv").read_text(encoding="utf-8").splitlines():
             path, glosses = line.split("|")
             folder, sent = path.split("/")[-2:]
             g = glosses.split()
-            scenario = folder.split("_")[0]
-            if "_rep1_" not in folder or len(g) < 3 or per.get(scenario, 0) >= SAMPLES_PER_SCENARIO:
+            if "_rep1_" not in folder or len(g) < 3 or tuple(g) in seen:
                 continue
             if not (FRAMES / folder / sent).is_dir():
                 continue
-            per[scenario] = per.get(scenario, 0) + 1
-            out[f"{folder}/{sent}"] = g
-        return out
+            seen.add(tuple(g))
+            pool.append((f"{folder}/{sent}", g))
+        idx = sorted(np.random.RandomState(0).choice(len(pool), min(SAMPLES, len(pool)), replace=False))
+        return {pool[i][0]: pool[i][1] for i in idx}
 
     def sample_list(self) -> list[dict]:
         return [{"name": k, "title": f"{k.split('_')[0]} · {k.split('/')[-1][-4:]} · {' '.join(g)}"}

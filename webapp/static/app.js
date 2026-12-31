@@ -24,9 +24,11 @@ const LANGS = {
            note: "" },
   gsl:   { title: "GSL Sign Recognition",
            sub: "Greek Sign Language · same method and settings as LESCO",
-           note: "GSL samples are sentences of a signer the model never saw in training (signer-independent " +
-                 "development split). The dictionary has 10 examples per gloss, cut from training sentences " +
-                 "and re-aligned by the method. Labels are the Greek glosses of the dataset." },
+           note: "GSL samples are sentences of a signer the model never saw in training (a fixed random draw " +
+                 "from the signer-independent development split). The dictionary has 10 examples per gloss, cut " +
+                 "from training sentences and re-aligned by the method. Labels are the Greek glosses of the dataset. " +
+                 "Recognizing sentences over 306 glosses from so few examples is hard: on the unseen test signer the " +
+                 "word error rate is 0.62 (see the paper), so most sentences still have several errors." },
 };
 
 // ------------------------------------------------------------------ utils
@@ -269,9 +271,11 @@ function renderFileResult(r) {
   if (r.reference) {
     const c = r.comparison;
     const box = $("#refBox");
+    const nRef = new Set(r.reference).size;
     box.innerHTML = `Reference: <b>${r.reference.join(" ").toUpperCase()}</b><br>` +
       `Recognised (confirmed): <b>${r.glosses.join(" ").toUpperCase() || "–"}</b><br>` +
-      `${c.errors} error(s) out of ${c.ref_len} signs`;
+      `${c.tp} of ${nRef} reference signs found · ${c.errors} error(s) for ${c.ref_len} signs ` +
+      `(wrong, missing or extra; error rate ${(c.errors / c.ref_len).toFixed(2)})`;
     box.classList.remove("hidden");
   }
   const o = r.as_one_sign;
